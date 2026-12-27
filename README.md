@@ -37,9 +37,20 @@ tool is the input of the next.
 
 ---
 
+## Live instance
+
+https://video-edit-mcp.onrender.com — Render free plan, Singapore, Docker.
+Health: `/health` · MCP: `/mcp` · Upload: `/upload` · Browser editor: `/editor`.
+
+Free-plan behaviour that shapes the tool contract: the disk is ephemeral (files vanish on
+redeploy, restart or after the TTL), the CPU share is 0.1 core (renders take seconds to
+minutes), and an idle service takes about a minute to wake. So: upload, edit, export and
+download in one sitting; every export response carries an expiry warning; and each edit
+returns `job_id` immediately so a slow render never hangs the chat.
+
 ## Connect it
 
-Deploy first (below), then use `https://<your-host>` in both places.
+Use `https://<your-host>` in both places (the live URL above).
 
 ### ChatGPT
 

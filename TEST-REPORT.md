@@ -84,3 +84,38 @@ trim 0–6 s, frame 9:16, 30 fps, two caption cues, a pop text overlay, music at
 This box has a full CPU core. Render's free plan gives a fraction of one, so expect server
 renders there to be several times slower — a 30 s 1080p export can take minutes. That is
 what `job_status` and the browser editor are for.
+
+---
+
+# Deployed instance (Render free plan, Singapore)
+
+Live: https://video-edit-mcp.onrender.com — service `srv-dcocgovb9u1s73eg9qqg`, Docker, Free
+instance (0.1 CPU, 512 MB), health check `/health`, repo `GOJO726/video-edit-mcp`.
+
+Measured on the deployed instance, 2026-12-27, real MCP client against the live `/mcp`:
+
+| Step | Tool | Wall time |
+| --- | --- | --- |
+| upload 540x960 8 s clip | `POST /upload` | 12 s |
+| trim 0–5 s | `trim_video` | 13.0 s |
+| 2 caption cues | `add_captions` | 12.5 s |
+| pop text overlay | `add_text` | 16.8 s |
+| export | `export_video` | 1.7 s |
+
+Downloaded result: 0.52 MB, **5.000 s, 540x960, h264 + aac**, full decode clean. The export
+response carried the expiry warning.
+
+Two findings from the deployed box that changed the code:
+
+1. **Inline waiting had to drop.** With `INLINE_WAIT_SECONDS=40` a call could outlive the
+   connection and the client saw the SSE stream end without a response. The service now runs
+   with `INLINE_WAIT_SECONDS=8`: every edit returns `job_id` fast and `job_status` reports
+   real progress plus an ETA. Polling `trim` and `captions` each finished on the first poll.
+2. **Pop text as a six-still ladder killed the container.** The first pop implementation
+   overlaid six pre-scaled stills; on the 512 MB instance that crashed the service (502 for
+   about a minute). It is now a single-input overlay: a short rise plus a quick alpha fade,
+   which every animation path uses. Verified locally for pop, slide and fade, and live for
+   pop.
+
+Also confirmed on the deployed instance: the disk is wiped by a redeploy (asset count went
+back to 0), which is why every export response carries the expiry warning.
