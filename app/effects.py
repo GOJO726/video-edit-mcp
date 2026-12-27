@@ -154,6 +154,8 @@ def op_text(store: AssetStore, progress: Callable[[float], None], src_id: str, t
         y = cy - img_h // 2
         if animation == "slide":
             y_expr = f"{y} + (1-min(max((t-{window[0]:.3f})/0.35,0),1))*{int(height * 0.06)}"
+        elif animation == "pop":
+            y_expr = f"{y} + (1-min(max((t-{window[0]:.3f})/0.18,0),1))*{int(height * 0.02)}"
         else:
             y_expr = str(y)
         chains.append(
@@ -162,33 +164,11 @@ def op_text(store: AssetStore, progress: Callable[[float], None], src_id: str, t
         )
         return out_label
 
-    if animation == "pop":
-        # pop without a time-varying scale filter: a short ladder of pre-scaled stills,
-        # which every ffmpeg build handles (scale with eval=frame and t does not).
-        try:
-            from PIL import Image
-        except ImportError as exc:  # pragma: no cover
-            raise ToolError("pop text needs Pillow on the server") from exc
-        steps = 6
-        base = Image.open(png).convert("RGBA")
-        pop_for = min(0.30, max(0.12, (e - s) / 4))
-        for i in range(steps):
-            scale = 0.72 + 0.28 * (1 - (1 - (i + 1) / steps) ** 3)
-            w = max(2, int(base.width * scale))
-            h = max(2, int(base.height * scale))
-            img = base.resize((w, h), Image.LANCZOS)
-            path = work / f"pop{i}.png"
-            img.save(path)
-            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{duration + 1:.3f}", "-i", str(path)]
-            window_start = s + i * (pop_for / steps)
-            window_end = s + (i + 1) * (pop_for / steps) if i < steps - 1 else e
-            current = add_overlay(i + 1, w, h, (window_start, window_end),
-                                  pre=(f"fade=t=in:st={s:.3f}:d={min(0.08, pop_for / 2):.3f}:alpha=1" if i == 0 else ""))
-    else:
+    if True:
         inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{duration + 1:.3f}", "-i", str(png)]
         if animation == "fade":
             pre = f"fade=t=in:st={s:.3f}:d={fade:.3f}:alpha=1,fade=t=out:st={e - fade:.3f}:d={fade:.3f}:alpha=1"
-        elif animation == "slide":
+        elif animation in ("slide", "pop"):
             pre = f"fade=t=in:st={s:.3f}:d={fade / 2:.3f}:alpha=1"
         else:
             pre = ""
