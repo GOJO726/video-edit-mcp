@@ -51,7 +51,19 @@ def _queue(label: str, fn, timeout: float | None = None) -> str:
     if job.status == "done":
         return _j({"ok": True, **job.result})
     if job.status == "error":
-        raise ToolError(job.error or "the edit failed")
+        detail = job.detail or {}
+        return _j({
+            "ok": False,
+            "status": "error",
+            "job_id": job.id,
+            "reason": detail.get("reason") or "the edit failed",
+            "error": job.error,
+            "exit_code": detail.get("exit_code"),
+            "stderr_tail": detail.get("stderr_tail"),
+            "command": detail.get("command"),
+            "hint": ("This is the server's own report, not a guess: the reason line comes from "
+                     "ffmpeg's stderr. If it says memory, try browser_editor for this clip."),
+        })
     return _j({
         "ok": False,
         "status": job.status,
@@ -91,10 +103,10 @@ def server_info() -> str:
         "active_jobs": jobs.active(),
         "upload_page": f"{config.PUBLIC_BASE_URL}/upload",
         "browser_editor": f"{config.PUBLIC_BASE_URL}/editor",
-        "tools": ["import_video", "import_audio", "video_info", "trim_video", "split_video",
-                  "join_videos", "set_framing", "add_captions", "add_text", "ken_burns",
-                  "add_audio", "change_speed", "color_grade", "export_video", "job_status",
-                  "list_assets", "delete_asset", "browser_editor"],
+        "tools": ["import_video", "import_audio", "video_info", "edit_clip", "trim_video",
+                  "split_video", "join_videos", "set_framing", "add_captions", "add_text",
+                  "ken_burns", "add_audio", "change_speed", "color_grade", "export_video",
+                  "job_status", "recent_jobs", "list_assets", "delete_asset", "browser_editor"],
     })
 
 
@@ -125,16 +137,19 @@ def import_audio(url: str, name: str = "") -> str:
 def video_info(source: str) -> str:
     """Report properties of a video: pass an asset_id, or an https URL to probe one
     without importing it. Gives duration, resolution, fps, codecs and audio presence."""
-    if str(source).startswith(("http://", "https://")):
-        work = media.workdir()
-        try:
-            path = media.download(source, work / "probe.src")
-            info = media.probe(path)
-        finally:
-            media.cleanup(work)
-        return _j({"source": source, **info})
-    asset = store.get(source)
-    return _j(asset.to_dict())
+    try:
+        if str(source).startswith(("http://", "https://")):
+            work = media.workdir()
+            try:
+                path = media.download(source, work / "probe.src")
+                info = media.probe(path)
+            finally:
+                media.cleanup(work)
+            return _j({"ok": True, "source": source, **info})
+        asset = store.get(source)
+        return _j({"ok": True, **asset.to_dict()})
+    except ToolError as exc:
+        return _j({"ok": False, "reason": str(exc), "detail": getattr(exc, "detail", None)})
 
 
 @mcp.tool()
@@ -237,6 +252,32 @@ def color_grade(asset_id: str, brightness: float = 0.0, contrast: float = 1.0,
 
 
 @mcp.tool()
+def edit_clip(asset_id: str, start: float | str = 0, end: float | str | None = None,
+              framing: str = "", framing_mode: str = "crop",
+              brightness: float = 0.0, contrast: float = 1.0, saturation: float = 1.0,
+              gamma: float = 1.0, lut: str = "",
+              zoom_from: float = 1.0, zoom_to: float = 1.0,
+              pan_from: str = "center", pan_to: str = "center",
+              text: str = "", text_start: float | str = 0, text_end: float | str | None = None,
+              text_position: str = "bottom", text_style: dict | None = None,
+              text_animation: str = "fade", srt: str = "", lines: list[dict] | None = None,
+              caption_style: dict | None = None, note: str = "edit") -> str:
+    """Do a whole multi-step edit in ONE render pass: trim, reframe, colour grade,
+    Ken Burns, a text overlay and captions, in that order, from one source clip.
+
+    Use this instead of chaining trim_video -> set_framing -> color_grade -> add_text
+    when the edit is a straight line: each of those is its own full re-encode, and on a
+    free instance that is minutes of CPU for one clip. Times in `text_start`/`text_end`
+    are relative to the trimmed clip. Empty arguments are skipped."""
+    return _queue("edit", lambda job: effects.op_edit(
+        store, job.progress_cb, asset_id, start, end, framing, framing_mode,
+        brightness, contrast, saturation, gamma, lut or None,
+        zoom_from, zoom_to, pan_from, pan_to,
+        text, text_start, text_end, text_position, text_style, text_animation,
+        srt or None, lines, caption_style, note))
+
+
+@mcp.tool()
 def export_video(asset_id: str, name: str = "") -> str:
     """Finish an edit: normalise to MP4 (H.264 + AAC, faststart) and return the
     download_url.
@@ -245,6 +286,13 @@ def export_video(asset_id: str, name: str = "") -> str:
     the asset TTL, and they vanish on restart or idle sleep. Tell the user to download the
     file in this session, and always show them the warning field that comes back."""
     return _queue("export", lambda job: effects.op_export(store, job.progress_cb, asset_id, name or None))
+
+
+@mcp.tool()
+def recent_jobs(limit: int = 10) -> str:
+    """List the most recent jobs with their status, and for failures the ffmpeg exit code,
+    stderr tail and a one-line reason. Use this to see what broke after a failed edit."""
+    return _j({"jobs": jobs.recent(limit)})
 
 
 @mcp.tool()
@@ -284,7 +332,7 @@ def list_assets() -> str:
 @mcp.tool()
 def delete_asset(asset_id: str) -> str:
     """Delete an asset and its file from the server."""
-    return _j({"deleted": store.delete(asset_id), "asset_id": asset_id})
+    return _j({"ok": True, "deleted": store.delete(asset_id), "asset_id": asset_id})
 
 
 @mcp.tool()
@@ -295,7 +343,11 @@ def browser_editor(asset_id: str = "") -> str:
     asset_id the page preloads that clip."""
     url = f"{config.PUBLIC_BASE_URL}/editor"
     if asset_id:
-        store.get(asset_id)  # raises if it expired
+        try:
+            store.get(asset_id)  # answer clearly if it expired
+        except ToolError as exc:
+            return _j({"ok": False, "reason": str(exc),
+                       "browser_editor_url": url})
         url += f"?asset={asset_id}"
     return _j({"browser_editor_url": url,
                "note": "open it in a browser, pick the clip, set the edit, press Render."})

@@ -21,6 +21,44 @@ from . import config
 class ToolError(Exception):
     """A problem the caller can fix. Rendered to the model as a clean message."""
 
+    def __init__(self, message: str, detail: dict | None = None) -> None:
+        super().__init__(message)
+        self.detail = detail or {}
+
+
+def _failure(stderr: str, returncode: int | None, cmd: list[str] | None) -> ToolError:
+    tail = _tail(stderr, lines=12)
+    reason = _reason(tail)
+    detail = {
+        "exit_code": returncode,
+        "reason": reason,
+        "stderr_tail": tail,
+        "command": " ".join(cmd or [])[:600],
+    }
+    return ToolError(f"{reason} ({tail})", detail)
+
+
+def _reason(tail: str) -> str:
+    """One plain sentence a person can act on, from ffmpeg's own words."""
+    low = tail.lower()
+    table = [
+        ("no such file", "a source file or font was missing inside the container"),
+        ("cannot allocate memory", "the render ran out of memory on this instance"),
+        ("killed", "the render was killed, most likely out of memory"),
+        ("invalid data found", "that file is not a video this build can decode"),
+        ("does not contain any stream", "that file has no usable video stream"),
+        ("fontconfig error", "no usable font inside the container"),
+        ("unable to find a suitable output format", "the output container was rejected"),
+        ("error opening filters", "the filter graph was rejected by this ffmpeg build"),
+        ("unrecognized option", "this ffmpeg build does not support one of the options used"),
+        ("error while opening encoder", "the video encoder could not start"),
+        ("conversion failed", "ffmpeg could not finish this edit"),
+    ]
+    for needle, sentence in table:
+        if needle in low:
+            return sentence
+    return "ffmpeg failed on this edit"
+
 
 # ---------------------------------------------------------------- process ---
 
@@ -38,7 +76,7 @@ def run(cmd: list[str], timeout: int | None = None) -> tuple[str, str]:
             "Try a shorter clip, a lower resolution, or the browser renderer."
         )
     if proc.returncode != 0:
-        raise ToolError("ffmpeg failed: " + _tail(proc.stderr))
+        raise _failure(proc.stderr, proc.returncode, cmd)
     return proc.stdout, proc.stderr
 
 
@@ -79,7 +117,7 @@ def run_progress(
         if proc.stderr is not None:
             err_chunks.append(proc.stderr.read() or "")
     if proc.returncode not in (0, None):
-        raise ToolError("ffmpeg failed: " + _tail("".join(err_chunks)))
+        raise _failure("".join(err_chunks), proc.returncode, cmd)
     if on_progress:
         on_progress(1.0)
 

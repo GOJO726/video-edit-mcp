@@ -176,6 +176,7 @@ class Job:
     progress: float = 0.0
     result: dict | None = None
     error: str | None = None
+    detail: dict | None = None
     created: float = field(default_factory=time.time)
     started: float | None = None
     finished: float | None = None
@@ -195,6 +196,8 @@ class Job:
             data["result"] = self.result
         if self.error:
             data["error"] = self.error
+        if self.detail:
+            data["detail"] = self.detail
         return data
 
 
@@ -246,15 +249,22 @@ class JobRunner:
                 job.status = "done"
             except media.ToolError as exc:
                 job.error = str(exc)
+                job.detail = getattr(exc, "detail", None) or {}
                 job.status = "error"
-                print(f"[job {job.id}] {label_of(job)} failed: {exc}", flush=True)
+                print(f"[job {job.id}] {label_of(job)} failed: {exc} :: {job.detail}", flush=True)
             except Exception as exc:  # noqa: BLE001
                 job.error = f"{type(exc).__name__}: {exc}"
+                job.detail = {"reason": "the edit hit an internal error", "exception": type(exc).__name__}
                 job.status = "error"
                 traceback.print_exc()
             finally:
                 job.finished = time.time()
                 job._done.set()
+
+    def recent(self, limit: int = 10) -> list[dict]:
+        with self._lock:
+            ordered = sorted(self._jobs.values(), key=lambda j: j.created, reverse=True)
+        return [j.to_dict() for j in ordered[:max(1, min(50, limit))]]
 
     def active(self) -> list[dict]:
         with self._lock:
