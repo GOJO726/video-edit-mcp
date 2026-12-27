@@ -160,7 +160,7 @@ def op_text(store: AssetStore, progress: Callable[[float], None], src_id: str, t
             y_expr = str(y)
         chains.append(
             f"[{current}][{src_label}]overlay=x={x}:y='{y_expr}':eval=frame:"
-            f"enable='between(t,{window[0]:.3f},{window[1]:.3f})':format=auto[{out_label}]"
+            f"enable='between(t,{window[0]:.3f},{window[1]:.3f})':format=yuv420[{out_label}]"
         )
         return out_label
 

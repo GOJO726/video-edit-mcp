@@ -42,6 +42,8 @@ def _reason(tail: str) -> str:
     """One plain sentence a person can act on, from ffmpeg's own words."""
     low = tail.lower()
     table = [
+        ("3d lut is empty", "the LUT file is not a usable .cube"),
+        ("lut3d", "the LUT could not be applied"),
         ("no such file", "a source file or font was missing inside the container"),
         ("cannot allocate memory", "the render ran out of memory on this instance"),
         ("killed", "the render was killed, most likely out of memory"),
@@ -323,6 +325,8 @@ def video_encode_args(crf: int | None = None) -> list[str]:
         "-crf", str(crf or config.X264_CRF),
         "-pix_fmt", "yuv420p",
         "-threads", str(config.FFMPEG_THREADS),
+        # cheap encoder state: the free instance has no CPU to spare and little RAM
+        "-x264-params", "rc-lookahead=0:ref=1:bframes=0:weightp=0",
         "-profile:v", "high",
         "-level", "4.2",
     ]
