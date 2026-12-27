@@ -155,6 +155,10 @@ class AssetStore:
         return removed
 
 
+def label_of(job: "Job") -> str:
+    return job.label
+
+
 def _safe_name(name: str, suffix: str) -> str:
     stem = Path(name or "video").stem[:48]
     keep = "".join(c for c in stem if c.isalnum() or c in "-_ ")
@@ -243,6 +247,7 @@ class JobRunner:
             except media.ToolError as exc:
                 job.error = str(exc)
                 job.status = "error"
+                print(f"[job {job.id}] {label_of(job)} failed: {exc}", flush=True)
             except Exception as exc:  # noqa: BLE001
                 job.error = f"{type(exc).__name__}: {exc}"
                 job.status = "error"

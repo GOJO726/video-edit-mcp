@@ -27,11 +27,11 @@ async def run(url: str, mode: str, tool: str = "", args: str = "{}") -> int:
             result = await session.call_tool(tool, json.loads(args))
             texts = [c.text for c in result.content if getattr(c, "text", None)]
             print(json.dumps({
-                "isError": bool(result.isError),
+                "isError": bool(result.is_error),
                 "text": "\n".join(texts)[:4000],
                 "structured": getattr(result, "structuredContent", None),
             }, indent=1)[:6000])
-            return 0 if not result.isError else 1
+            return 0 if not result.is_error else 1
 
 
 if __name__ == "__main__":

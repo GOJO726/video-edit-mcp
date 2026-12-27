@@ -134,38 +134,70 @@ def op_text(store: AssetStore, progress: Callable[[float], None], src_id: str, t
     png, png_w, png_h = _text_png(text, width, height, style, work / "text.png")
     cx, cy = _anchor(position, width, height, style)
     fade = min(0.35, max(0.08, (e - s) / 3))
-
-    overlay_parts = ["[1:v]format=rgba"]
-    if animation == "pop":
-        overlay_parts.append(
-            f"scale=eval=frame:w='iw*(0.72+0.28*min((t-{s:.3f})/{fade:.3f}\\,1))':h=-2:flags=bicubic"
-        )
-        overlay_parts.append(f"fade=t=in:st={s:.3f}:d={fade / 2:.3f}:alpha=1")
-    elif animation == "fade":
-        overlay_parts.append(f"fade=t=in:st={s:.3f}:d={fade:.3f}:alpha=1")
-        overlay_parts.append(f"fade=t=out:st={e - fade:.3f}:d={fade:.3f}:alpha=1")
-    else:  # slide
-        overlay_parts.append(f"fade=t=in:st={s:.3f}:d={fade / 2:.3f}:alpha=1")
-    overlay_parts.append("null[ov]")
-
-    if animation == "slide":
-        y_expr = (
-            f"{cy} - overlay_h/2 + (1-min(max((t-{s:.3f})/0.35,0),1))*{int(height * 0.06)}"
-        )
-    else:
-        y_expr = f"{cy} - overlay_h/2"
-    x_expr = f"{cx} - overlay_w/2"
-
-    filter_complex = (
-        ",".join(overlay_parts) + ";" +
-        f"[0:v][ov]overlay=x='{x_expr}':y='{y_expr}':eval=frame:"
-        f"enable='between(t,{s:.3f},{e:.3f})':format=auto[vout]"
-    )
-    out = work / "out.mp4"
     fps = int(src.info.get("fps") or config.DEFAULT_FPS)
-    cmd = [config.FFMPEG, "-y", "-i", src.path,
-           "-loop", "1", "-framerate", str(fps), "-t", f"{duration + 1:.3f}", "-i", str(png),
-           "-filter_complex", filter_complex, "-map", "[vout]", "-map", "0:a?",
+
+    inputs = ["-i", src.path]
+    chains: list[str] = []
+    current = "0:v"
+
+    def add_overlay(index: int, img_w: int, img_h: int, window: tuple[float, float],
+                    pre: str = "", label: str | None = None) -> str:
+        """Overlay one still for a time window; returns the new output label."""
+        out_label = label or f"v{index}"
+        src_label = f"ov{index}"
+        chain = f"[{index}:v]format=rgba"
+        if pre:
+            chain += "," + pre
+        chain += f"[{src_label}]"
+        chains.append(chain)
+        x = cx - img_w // 2
+        y = cy - img_h // 2
+        if animation == "slide":
+            y_expr = f"{y} + (1-min(max((t-{window[0]:.3f})/0.35,0),1))*{int(height * 0.06)}"
+        else:
+            y_expr = str(y)
+        chains.append(
+            f"[{current}][{src_label}]overlay=x={x}:y='{y_expr}':eval=frame:"
+            f"enable='between(t,{window[0]:.3f},{window[1]:.3f})':format=auto[{out_label}]"
+        )
+        return out_label
+
+    if animation == "pop":
+        # pop without a time-varying scale filter: a short ladder of pre-scaled stills,
+        # which every ffmpeg build handles (scale with eval=frame and t does not).
+        try:
+            from PIL import Image
+        except ImportError as exc:  # pragma: no cover
+            raise ToolError("pop text needs Pillow on the server") from exc
+        steps = 6
+        base = Image.open(png).convert("RGBA")
+        pop_for = min(0.30, max(0.12, (e - s) / 4))
+        for i in range(steps):
+            scale = 0.72 + 0.28 * (1 - (1 - (i + 1) / steps) ** 3)
+            w = max(2, int(base.width * scale))
+            h = max(2, int(base.height * scale))
+            img = base.resize((w, h), Image.LANCZOS)
+            path = work / f"pop{i}.png"
+            img.save(path)
+            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{duration + 1:.3f}", "-i", str(path)]
+            window_start = s + i * (pop_for / steps)
+            window_end = s + (i + 1) * (pop_for / steps) if i < steps - 1 else e
+            current = add_overlay(i + 1, w, h, (window_start, window_end),
+                                  pre=(f"fade=t=in:st={s:.3f}:d={min(0.08, pop_for / 2):.3f}:alpha=1" if i == 0 else ""))
+    else:
+        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{duration + 1:.3f}", "-i", str(png)]
+        if animation == "fade":
+            pre = f"fade=t=in:st={s:.3f}:d={fade:.3f}:alpha=1,fade=t=out:st={e - fade:.3f}:d={fade:.3f}:alpha=1"
+        elif animation == "slide":
+            pre = f"fade=t=in:st={s:.3f}:d={fade / 2:.3f}:alpha=1"
+        else:
+            pre = ""
+        current = add_overlay(1, png_w, png_h, (s, e), pre=pre, label="vout")
+
+    filter_complex = ";".join(chains)
+    out = work / "out.mp4"
+    cmd = [config.FFMPEG, "-y", *inputs,
+           "-filter_complex", filter_complex, "-map", f"[{current}]", "-map", "0:a?",
            "-t", f"{duration:.3f}", *video_encode_args(), "-c:a", "copy",
            "-movflags", "+faststart", str(out)]
     media.run_progress(cmd, duration, progress)
