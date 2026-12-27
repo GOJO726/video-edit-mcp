@@ -17,6 +17,7 @@ every operation is an ffmpeg subprocess reading and writing files on disk, one j
 | `import_video` | import from https URL, report duration / resolution / fps / audio |
 | `import_audio` | import a music bed or voiceover from a URL |
 | `video_info` | probe an asset or a URL without importing |
+| `edit_clip` | trim + framing + grade + Ken Burns + text + captions in **one** ffmpeg pass |
 | `trim_video` | cut to a window (`start`, `end`) |
 | `split_video` | cut into two clips at a time |
 | `join_videos` | join clips with cut, crossfade, dip to black/white, wipe, slide |
@@ -28,7 +29,8 @@ every operation is an ffmpeg subprocess reading and writing files on disk, one j
 | `change_speed` | 0.1x–10x, pitch preserved or not |
 | `color_grade` | brightness, contrast, saturation, gamma, `.cube` LUT |
 | `export_video` | normalise to MP4 (H.264 + AAC, faststart), return a download link |
-| `job_status` | poll a render that did not finish inline |
+| `job_status` | poll a render that did not finish inline; failures carry the ffmpeg exit code, stderr tail and a plain reason |
+| `recent_jobs` | the last few jobs with the same failure detail |
 | `list_assets`, `delete_asset` | housekeeping |
 | `browser_editor` | link to the WebCodecs page for a client-side render |
 
@@ -182,6 +184,14 @@ the server process tree's RSS every 50 ms, downloads the results and probes them
   generated ASS, which gives real control over size, outline, colour and position.
 - **Transitions** use `xfade` + `acrossfade` with normalised inputs (scale, pad, setsar, fps),
   so a 16:9 clip can join a 9:16 clip without breaking the frame.
+
+## Speed on the free tier
+
+Measured on the deployed free instance (0.1 CPU), 1080x1920 source, 6 s window, 9:16 +
+grade + text: **one `edit_clip` pass 48.2 s vs 124.1 s for the four separate tools**
+(2.6x). The same 16.5 s 1080p text overlay went from 198 s to 83 s after the encoder was
+switched to a low-lookahead profile. Rule of thumb: chain steps with `edit_clip`, and send
+anything long to the browser editor.
 
 ## Known limits
 
