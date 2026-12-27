@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser video editor</title>
+<style>
+  :root { --ink:#14161a; --muted:#5d6572; --line:#e4e7ec; --accent:#2f6bff; --bg:#f7f8fa; --card:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { padding:18px 22px; border-bottom:1px solid var(--line); background:#fff;
+           display:flex; align-items:baseline; gap:12px; }
+  header h1 { font-size:17px; margin:0; letter-spacing:-.01em; }
+  header span { color:var(--muted); font-size:13px; }
+  .wrap { display:grid; grid-template-columns:340px 1fr; gap:0; min-height:calc(100vh - 58px); }
+  .panel { padding:18px 20px 40px; border-right:1px solid var(--line); background:#fff; overflow:auto; }
+  .stage { padding:22px; display:flex; flex-direction:column; align-items:center; gap:14px; }
+  h2 { font-size:11.5px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted);
+       margin:20px 0 8px; font-weight:600; }
+  h2:first-child { margin-top:0; }
+  label { display:block; font-size:12.5px; color:var(--muted); margin:10px 0 4px; }
+  input[type=text], input[type=number], textarea, select {
+    width:100%; border:1px solid var(--line); border-radius:9px; padding:8px 10px; font:inherit;
+    background:#fff; color:var(--ink); }
+  textarea { min-height:96px; resize:vertical; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; min-width:0; }
+  button { border:0; border-radius:10px; padding:11px 16px; font:inherit; font-weight:600; cursor:pointer; }
+  #render { background:var(--accent); color:#fff; width:100%; margin-top:18px; }
+  #render[disabled] { opacity:.5; cursor:default; }
+  #cancel { background:#eef0f4; color:var(--ink); display:none; }
+  .file { border:1.5px dashed var(--line); border-radius:12px; padding:16px; text-align:center;
+          cursor:pointer; color:var(--muted); font-size:13px; }
+  .file.hot { border-color:var(--accent); color:var(--accent); }
+  canvas { max-width:100%; max-height:62vh; background:#000; border-radius:12px;
+           box-shadow:0 6px 24px rgba(16,24,40,.12); }
+  .bar { width:100%; max-width:520px; height:8px; background:#e6e9ef; border-radius:99px; overflow:hidden; }
+  .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .15s; }
+  #status { font-size:13px; color:var(--muted); min-height:20px; text-align:center; }
+  #status.err { color:#b42318; }
+  #result { display:none; width:100%; max-width:520px; }
+  #result a { display:block; text-align:center; background:#0f9d58; color:#fff; text-decoration:none;
+              padding:11px; border-radius:10px; font-weight:600; }
+  .hint { font-size:11.5px; color:var(--muted); margin-top:6px; }
+  .clips { font-size:12px; color:var(--muted); }
+  .clips div { display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid var(--line); }
+  @media (max-width:860px) { .wrap { grid-template-columns:1fr; } .panel { border-right:0; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Browser video editor</h1>
+  <span>renders on this device with WebCodecs, nothing is uploaded</span>
+</header>
+<div class="wrap">
+  <div class="panel">
+    <h2>Source</h2>
+    <label class="file" id="drop">Choose video files<br><span class="hint">one or more, in play order</span>
+      <input type="file" id="files" accept="video/*" multiple hidden>
+    </label>
+    <div class="clips" id="clips"></div>
+
+    <h2>Timing</h2>
+    <div class="row">
+      <div><label>Trim from (s)</label><input type="number" id="trimStart" value="0" step="0.1" min="0"></div>
+      <div><label>Trim to (s)</label><input type="number" id="trimEnd" value="" step="0.1" min="0" placeholder="end"></div>
+    </div>
+    <div class="row">
+      <div><label>Speed</label><input type="number" id="speed" value="1" step="0.05" min="0.25" max="4"></div>
+      <div><label>Crossfade (s)</label><input type="number" id="xfade" value="0" step="0.1" min="0"></div>
+    </div>
+
+    <h2>Frame</h2>
+    <div class="row">
+      <div><label>Output</label>
+        <select id="aspect">
+          <option value="source">same as source</option>
+          <option value="9:16">9:16 vertical 1080x1920</option>
+          <option value="16:9">16:9 1920x1080</option>
+          <option value="1:1">1:1 1080x1080</option>
+        </select></div>
+      <div><label>FPS</label>
+        <select id="fps"><option>30</option><option>25</option><option>24</option></select></div>
+    </div>
+
+    <h2>Captions</h2>
+    <textarea id="captions" placeholder="1.0-3.0 This is a caption&#10;3.5-6.0 Second line&#10;&#10;or paste SRT"></textarea>
+    <div class="row">
+      <div><label>Size (px)</label><input type="number" id="capSize" value="48" min="12" max="200"></div>
+      <div><label>Colour</label><input type="text" id="capColor" value="#FFFFFF"></div>
+    </div>
+
+    <h2>Text overlay</h2>
+    <input type="text" id="text" placeholder="Headline text">
+    <div class="row">
+      <div><label>From (s)</label><input type="number" id="textStart" value="0" step="0.1"></div>
+      <div><label>To (s)</label><input type="number" id="textEnd" value="3" step="0.1"></div>
+    </div>
+    <div class="row">
+      <div><label>Position</label>
+        <select id="textPos"><option value="bottom">bottom</option><option value="center">center</option><option value="top">top</option></select></div>
+      <div><label>Animation</label>
+        <select id="textAnim"><option value="pop">pop</option><option value="fade">fade</option><option value="slide">slide</option><option value="none">none</option></select></div>
+    </div>
+
+    <h2>Music</h2>
+    <label class="file" id="musicDrop">Choose an audio file (optional)
+      <input type="file" id="music" accept="audio/*" hidden>
+    </label>
+    <div class="row">
+      <div><label>Level</label><input type="number" id="musicLevel" value="0.22" step="0.02" min="0" max="2"></div>
+      <div><label>Fade out (s)</label><input type="number" id="fadeOut" value="1.5" step="0.5" min="0"></div>
+    </div>
+
+    <button id="render">Render MP4</button>
+    <button id="cancel">Cancel</button>
+  </div>
+
+  <div class="stage">
+    <canvas id="canvas" width="720" height="1280"></canvas>
+    <div class="bar"><i id="fill"></i></div>
+    <div id="status">Pick a file to start.</div>
+    <div id="result"><a id="download" download="edited.mp4">Download MP4</a></div>
+  </div>
+</div>
+<script type="module" src="/editor.js"></script>
+</body>
+</html>

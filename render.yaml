@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: video-edit-mcp
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: DATA_DIR
+        value: /tmp/video-edit
+      - key: MAX_INPUT_SECONDS
+        value: "180"
+      - key: MAX_HEIGHT
+        value: "1080"
+      - key: MAX_UPLOAD_MB
+        value: "200"
+      - key: MAX_DOWNLOAD_MB
+        value: "150"
+      - key: ASSET_TTL_MINUTES
+        value: "120"
+      - key: INLINE_WAIT_SECONDS
+        value: "40"
+      - key: X264_PRESET
+        value: veryfast
+      - key: X264_CRF
+        value: "24"
+      - key: FFMPEG_THREADS
+        value: "1"
+      # optional: set a shared key, then connect with  https://<host>/mcp?key=<value>
+      - key: API_KEY
+        sync: false

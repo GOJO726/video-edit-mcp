@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload a video</title>
+<style>
+  :root { --ink:#14161a; --muted:#5d6572; --line:#e4e7ec; --accent:#2f6bff; --bg:#fbfbfc; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:56px 22px 80px; }
+  h1 { font-size:26px; margin:0 0 6px; letter-spacing:-.02em; }
+  p { color:var(--muted); margin:0 0 22px; }
+  .drop { background:#fff; border:2px dashed var(--line); border-radius:16px; padding:34px 24px;
+          text-align:center; cursor:pointer; transition:border-color .15s; }
+  .drop.hot { border-color:var(--accent); }
+  .drop strong { display:block; font-size:17px; color:var(--ink); margin-bottom:4px; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:11px 18px;
+           font-size:15px; font-weight:600; cursor:pointer; }
+  button[disabled] { opacity:.5; cursor:default; }
+  #bar { height:6px; background:var(--line); border-radius:99px; overflow:hidden; margin:18px 0 6px; display:none; }
+  #bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+  #out { margin-top:22px; }
+  .box { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  code { font-family:ui-monospace,Menlo,monospace; font-size:13.5px; word-break:break-all; }
+  .copy { margin-top:12px; }
+  .err { color:#b42318; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Upload a video</h1>
+  <p>Pick a file from this device. It goes straight to the editing server, up to the size cap. Nothing else is uploaded.</p>
+
+  <label class="drop" id="drop">
+    <strong id="drop-title">Choose a video file</strong>
+    <span id="drop-sub">mp4, mov, webm or mkv</span>
+    <input type="file" id="file" accept="video/*,audio/*" hidden>
+  </label>
+
+  <div id="bar"><i></i></div>
+  <div id="out"></div>
+</main>
+<script>
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('file');
+const out = document.getElementById('out');
+const bar = document.getElementById('bar');
+const fill = bar.querySelector('i');
+
+drop.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) send(fileInput.files[0]); });
+['dragenter','dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('hot'); }));
+['dragleave','drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('hot'); }));
+drop.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) send(f); });
+
+function human(bytes) { return (bytes / 1e6).toFixed(1) + ' MB'; }
+
+function send(file) {
+  document.getElementById('drop-title').textContent = file.name;
+  document.getElementById('drop-sub').textContent = human(file.size) + ' · uploading';
+  bar.style.display = 'block';
+  out.innerHTML = '';
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/upload' + location.search);
+  xhr.upload.onprogress = ev => {
+    if (ev.lengthComputable) fill.style.width = Math.round(ev.loaded / ev.total * 100) + '%';
+  };
+  xhr.onload = () => {
+    bar.style.display = 'none';
+    let data = {};
+    try { data = JSON.parse(xhr.responseText); } catch (e) {}
+    if (xhr.status >= 400 || data.error) {
+      out.innerHTML = '<div class="box err">' + (data.error || ('upload failed: HTTP ' + xhr.status)) + '</div>';
+      document.getElementById('drop-sub').textContent = 'try another file';
+      return;
+    }
+    document.getElementById('drop-sub').textContent = 'uploaded';
+    out.innerHTML = `
+      <div class="box">
+        <div><strong>Ready.</strong> ${data.seconds ? data.seconds.toFixed(1) + 's' : ''} ${data.width ? '· ' + data.width + 'x' + data.height : ''}</div>
+        <p style="margin:10px 0 0;color:#5d6572">Paste this line into the chat:</p>
+        <code id="line">${data.use_in_chat}</code>
+        <div class="copy"><button id="copy">Copy</button></div>
+        <p style="margin:14px 0 0"><a href="${data.download_url}" target="_blank">open the uploaded file</a></p>
+      </div>`;
+    document.getElementById('copy').onclick = () => {
+      navigator.clipboard.writeText(data.use_in_chat);
+      document.getElementById('copy').textContent = 'Copied';
+    };
+  };
+  xhr.onerror = () => {
+    bar.style.display = 'none';
+    out.innerHTML = '<div class="box err">upload failed: network error</div>';
+  };
+  const form = new FormData();
+  form.append('file', file);
+  xhr.send(form);
+}
+</script>
+</body>
+</html>

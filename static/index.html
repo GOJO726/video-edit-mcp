@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Edit MCP</title>
+<style>
+  :root { --ink:#14161a; --muted:#5d6572; --line:#e4e7ec; --accent:#2f6bff; --bg:#fbfbfc; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:56px 22px 80px; }
+  h1 { font-size:30px; margin:0 0 6px; letter-spacing:-.02em; }
+  p.lead { color:var(--muted); margin:0 0 34px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:22px 24px; margin-bottom:16px; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 12px; font-weight:600; }
+  code, pre { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13.5px; }
+  pre { background:#f4f5f7; border-radius:10px; padding:12px 14px; overflow:auto; margin:8px 0 0; }
+  a.btn { display:inline-block; background:var(--accent); color:#fff; text-decoration:none;
+          padding:10px 16px; border-radius:10px; font-weight:600; margin-right:10px; }
+  a.btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  ul { padding-left:18px; margin:8px 0 0; }
+  li { margin:4px 0; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Video Edit MCP</h1>
+  <p class="lead">Cut, join, caption, overlay, duck music and render video from ChatGPT or Claude. One server, no account.</p>
+
+  <div class="card">
+    <h2>Connect</h2>
+    <p style="margin:0 0 10px">Paste this URL as a custom connector / remote MCP server, with no authentication:</p>
+    <pre id="mcp-url">/mcp</pre>
+    <p class="muted" style="margin:10px 0 0">ChatGPT: Settings → Connectors → Add custom connector. Claude: Settings → Connectors → Add custom connector → Remote MCP.</p>
+  </div>
+
+  <div class="card">
+    <h2>Send a file from your machine</h2>
+    <p style="margin:0 0 14px">The assistant can import any https link. For a local file, upload it here and give the assistant the asset id it returns.</p>
+    <a class="btn" href="/upload">Upload a video</a>
+  </div>
+
+  <div class="card">
+    <h2>Render in the browser</h2>
+    <p style="margin:0 0 14px">When the server is busy or the clip is long, the same edit can run on your own machine with WebCodecs. Nothing is uploaded.</p>
+    <a class="btn ghost" href="/editor">Open the browser editor</a>
+  </div>
+
+  <div class="card">
+    <h2>What it can do</h2>
+    <ul>
+      <li>Import by URL or upload, with duration / resolution / fps / audio reported</li>
+      <li>Trim, split, join with crossfade, dip to black, wipe</li>
+      <li>Burn captions from SRT or timed lines, with position, size, outline, colour</li>
+      <li>Text overlays with fade, slide or pop animation</li>
+      <li>Ken Burns zoom and pan, crop or pad to 9:16 / 16:9 / 1:1</li>
+      <li>Music bed with ducking under the voice, fades, speed change, colour grade, LUT</li>
+      <li>Export MP4 (H.264 + AAC) with a download link</li>
+    </ul>
+  </div>
+</main>
+<script>
+  document.getElementById('mcp-url').textContent = location.origin + '/mcp';
+</script>
+</body>
+</html>
