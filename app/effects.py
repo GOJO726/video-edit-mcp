@@ -60,7 +60,12 @@ def _text_png(text: str, width: int, height: int, style: dict, path: Path) -> tu
     except ImportError as exc:  # pragma: no cover
         raise ToolError("text overlays need Pillow on the server; install it with `pip install pillow`") from exc
     if not config.FONT_FILE:
-        raise ToolError("no usable font file found on the server; set FONT_FILE")
+        raise ToolError(
+            f"cannot render text {text[:60]!r}: no usable font file on the server (set FONT_FILE)",
+            {"reason": "the container has no font installed",
+             "text_input": {"text": text[:120], "frame": f"{width}x{height}",
+                            "size": style.get("size"), "position": style.get("position")}},
+        )
     size = int(style.get("size") or max(20, round(height * 0.058)))
     font = ImageFont.truetype(config.FONT_FILE, size)
     probe_img = Image.new("RGBA", (10, 10))
@@ -180,7 +185,21 @@ def op_text(store: AssetStore, progress: Callable[[float], None], src_id: str, t
            "-filter_complex", filter_complex, "-map", f"[{current}]", "-map", "0:a?",
            "-t", f"{duration:.3f}", *video_encode_args(), "-c:a", "copy",
            "-movflags", "+faststart", str(out)]
-    media.run_progress(cmd, duration, progress)
+    try:
+        media.run_progress(cmd, duration, progress)
+    except ToolError as exc:
+        detail = dict(getattr(exc, "detail", None) or {})
+        detail["text_input"] = {
+            "text": text[:120], "animation": animation, "position": position,
+            "size": style.get("size"), "window": [round(s, 2), round(e, 2)],
+            "frame": f"{width}x{height}",
+        }
+        raise ToolError(
+            f"text overlay could not be rendered ({detail.get('reason', 'ffmpeg failed')}) for "
+            f"text={text[:60]!r} animation={animation} size={style.get('size')} "
+            f"position={position} on a {width}x{height} frame",
+            detail,
+        ) from exc
     result = _finish(store, out, work, f"{note}.mp4", src.id)
     result["text_window"] = [round(s, 2), round(e, 2)]
     return result
@@ -324,7 +343,10 @@ def op_speed(store: AssetStore, progress: Callable[[float], None], src_id: str,
     expected = duration / factor
     work = media.workdir()
     out = work / "out.mp4"
-    vf = f"setpts=PTS/{factor:.6f}"
+    fps = int(round(float(src.info.get("fps") or config.DEFAULT_FPS))) or config.DEFAULT_FPS
+    # setpts alone reinterprets the timebase, which doubled the reported frame rate;
+    # pin the frame rate back to the source and force constant frame rate output
+    vf = f"setpts=PTS/{factor:.6f},fps={fps}"
     cmd = [config.FFMPEG, "-y", "-i", src.path, "-map", "0:v:0"]
     if src.info.get("has_audio"):
         if preserve_pitch:
@@ -334,9 +356,10 @@ def op_speed(store: AssetStore, progress: Callable[[float], None], src_id: str,
         cmd += ["-map", "0:a:0", "-vf", vf, "-af", af]
     else:
         cmd += ["-vf", vf]
-    cmd += [*video_encode_args(), *audio_encode_args(), "-movflags", "+faststart", str(out)]
+    cmd += ["-r", str(fps), "-fps_mode", "cfr",
+            *video_encode_args(), *audio_encode_args(), "-movflags", "+faststart", str(out)]
     media.run_progress(cmd, expected, progress)
-    result = _finish(store, out, work, f"{note}-{factor:g}x.mp4", src.id)
+    result = _finish(store, out, work, f"{note}.mp4", src.id)
     result["expected_seconds"] = round(expected, 3)
     return result
 

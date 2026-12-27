@@ -53,7 +53,7 @@ def op_trim(store: AssetStore, progress: Callable[[float], None], src_id: str, s
         "-movflags", "+faststart", str(out),
     ]
     media.run_progress(cmd, e - s, progress)
-    return _finish(store, out, work, f"{note}-{s:.1f}s-{e:.1f}s.mp4", src.id)
+    return _finish(store, out, work, f"{note}.mp4", src.id)
 
 
 def op_split(store: AssetStore, progress: Callable[[float], None], src_id: str, at,
@@ -134,7 +134,7 @@ def op_join(store: AssetStore, progress: Callable[[float], None], ids: list[str]
            *video_encode_args(), *audio_encode_args(),
            "-movflags", "+faststart", str(out)]
     media.run_progress(cmd, expected, progress)
-    result = _finish(store, out, work, f"{note}-{len(assets)}clips.mp4", base.id)
+    result = _finish(store, out, work, f"{note}.mp4", base.id)
     result["expected_seconds"] = round(expected, 3)
     result["transition"] = transition
     return result
@@ -171,7 +171,7 @@ def op_framing(store: AssetStore, progress: Callable[[float], None], src_id: str
            "-vf", vf, *video_encode_args(), *audio_encode_args(),
            "-movflags", "+faststart", str(out)]
     media.run_progress(cmd, duration, progress)
-    return _finish(store, out, work, f"{note}-{width}x{height}.mp4", src.id)
+    return _finish(store, out, work, f"{note}.mp4", src.id)
 
 
 # ------------------------------------------------------------- captions ---
@@ -193,7 +193,7 @@ def op_captions(store: AssetStore, progress: Callable[[float], None], src_id: st
            "-vf", vf, *video_encode_args(), "-c:a", "copy",
            "-movflags", "+faststart", str(out)]
     media.run_progress(cmd, duration, progress)
-    result = _finish(store, out, work, f"{note}-{len(cues)}lines.mp4", src.id)
+    result = _finish(store, out, work, f"{note}.mp4", src.id)
     result["caption_count"] = len(cues)
     result["first_caption_at"] = round(cues[0].start, 2)
     return result

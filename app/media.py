@@ -95,15 +95,24 @@ def run_progress(
 ) -> None:
     """Run ffmpeg with `-progress pipe:1` and report 0..1 progress."""
     full = [cmd[0], "-hide_banner", "-nostdin", "-progress", "pipe:1", "-loglevel", "error"] + cmd[1:]
-    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # stderr goes to a file, not a pipe: an undrained pipe fills at 64 KB and blocks ffmpeg,
+    # which used to turn a real ffmpeg error into a generic timeout with no message
+    err_file = tempfile.TemporaryFile()
+    proc = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=err_file, text=True)
     deadline = time.time() + (timeout or config.FFMPEG_TIMEOUT)
-    err_chunks: list[str] = []
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
             if time.time() > deadline:
                 proc.kill()
-                raise ToolError("render went past the time limit and was stopped")
+                err_file.seek(0)
+                partial = err_file.read().decode("utf-8", "replace")
+                raise ToolError(
+                    "the render ran past the time limit and was stopped",
+                    {"reason": "this edit needs more CPU time than the instance allows",
+                     "stderr_tail": _tail(partial, lines=8), "exit_code": None,
+                     "command": " ".join(cmd)[:600]},
+                )
             if line.startswith("out_time_ms=") and duration and on_progress:
                 raw = line.split("=", 1)[1].strip()
                 if raw.isdigit():
@@ -116,10 +125,11 @@ def run_progress(
     finally:
         if proc.poll() is None:
             proc.kill()
-        if proc.stderr is not None:
-            err_chunks.append(proc.stderr.read() or "")
+    err_file.seek(0)
+    stderr_text = err_file.read().decode("utf-8", "replace")
+    err_file.close()
     if proc.returncode not in (0, None):
-        raise _failure("".join(err_chunks), proc.returncode, cmd)
+        raise _failure(stderr_text, proc.returncode, cmd)
     if on_progress:
         on_progress(1.0)
 

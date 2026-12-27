@@ -159,11 +159,17 @@ def label_of(job: "Job") -> str:
     return job.label
 
 
+_ILLEGAL = set('/\\:*?"<>|\0')
+
+
 def _safe_name(name: str, suffix: str) -> str:
-    stem = Path(name or "video").stem[:48]
-    keep = "".join(c for c in stem if c.isalnum() or c in "-_ ")
-    keep = keep.strip().replace(" ", "-") or "video"
-    return f"{keep}{suffix}"
+    """Keep the name the caller asked for; strip only what a path cannot hold."""
+    raw = Path(str(name or "video")).name          # drop any directory part
+    if raw.lower().endswith(suffix.lower()):
+        raw = raw[: -len(suffix)]
+    cleaned = "".join(c for c in raw if c not in _ILLEGAL and ord(c) >= 32).strip()
+    cleaned = cleaned[:120].strip(" .")
+    return f"{cleaned or 'video'}{suffix}"
 
 
 # ------------------------------------------------------------------ jobs ---
